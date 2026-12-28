@@ -1,90 +1,119 @@
 <?php
+
+declare(strict_types=1);
+
 /**
- * Quick Logger class for PHP with text formatting
- * 
+ * Lightweight, zero-dependency logger class for PHP 8+ with sprintf formatting.
+ *
  * Examples:
- *  - Declaration: 
- *        $log = new QuickLogger('/opt/log/application.log', 'INFO');
- *  - Usage:
- *        $log->info('Connection details: Host: %s, User: %s. Port: %d', $host, $user, $port);
- *        $log->error('Fatal error! Exiting...');
+ *   $log = new QuickLogger('/opt/log/application.log', 'INFO');
+ *   $log->info('Connection details: Host: %s, User: %s, Port: %d', $host, $user, $port);
+ *   $log->error('Fatal error! Exiting...');
  *
  * @author ianculovici
  */
-class QuickLogger {
-    private $LEVEL = "";
-    private $logLevels = ["OFF", "FATAL", "ERROR", "WARN", "INFO", "DEBUG", "TRACE", "ALL"];
-    private $output = "";
-    private $includeDate = true;
+class QuickLogger
+{
+    private const LOG_LEVELS = [
+        'OFF', 'FATAL', 'ERROR', 'WARN', 'INFO', 'DEBUG', 'TRACE', 'ALL',
+    ];
 
-    function __construct($logfile="", $level = "WARN", $includeDate = true){
-        $this->LEVEL    = $level;
-        $this->include_date = $includeDate;
-        if($logfile !== ""){
-            $this->output = fopen($logfile, 'a+');
-        }
-    }
+    private string $level = 'WARN';
+    /** @var resource|null */
+    private $output = null;
+    private bool $includeDate = true;
 
-    private function prependObj($e, ...$o){
-        $newO = [$e];
-        foreach($o as $v){
-            $newO[] = $v;
-        }
-        return $newO;
-    }
+    public function __construct(
+        string $logfile = '',
+        string $level = 'WARN',
+        bool $includeDate = true
+    ) {
+        $this->setLevel($level);
+        $this->includeDate = $includeDate;
 
-    private function outputText($s, ...$o){
-        if($this->output == ""){
-            $s = str_replace('%n', "<br>\n", $s);
-            echo sprintf($s, ...$o);
-        } else {
-            $s = str_replace('%n', "\n", $s);
-            fprintf($this->output, $s, ...$o);
-        }
-    }
-
-    private function outputError($s, ...$o){
-        if($this->output === ""){
-            $s = str_replace('%n', "<br>\n", $s);
-            fprintf(STDERR, $s, ...$o);
-        } else {
-            $this->outputText($s, ...$o);
-        }
-    }
-
-    public function log($messageLevel, $s,  ...$o){
-        $o = $this->prependObj($messageLevel, ...$o);
-        $s = '%s:' . $s . '%n';
-        if($this->includeDate === true){
-            $dateTime = new DateTime();
-            $cDate =  $dateTime->format("Y-m-d h:i:s.u");
-            $dateText = $cDate . " ";
-            $s = '%s' . $s;
-            $o = $this->prependObj($dateText, ...$o);
-        }
-
-        if(array_search(strtoupper($this->LEVEL), $this->logLevels) >= array_search(strtoupper($messageLevel), $this->logLevels)){
-            if(array_search(strtoupper($messageLevel), $this->logLevels) <= array_search("ERROR", $this->logLevels)) {
-                $this->outputError($s, ...$o);
-            } else {
-                $this->outputText($s, ...$o);
+        if ($logfile !== '') {
+            $dir = dirname($logfile);
+            if ($dir !== '' && $dir !== '.' && !is_dir($dir)) {
+                if (!mkdir($dir, 0755, true) && !is_dir($dir)) {
+                    throw new RuntimeException("Unable to create log directory: {$dir}");
+                }
             }
+            $handle = fopen($logfile, 'a');
+            if ($handle === false) {
+                throw new RuntimeException("Unable to open log file: {$logfile}");
+            }
+            $this->output = $handle;
         }
     }
 
-    public function debug($s, ...$o){
-        $this->log("DEBUG", $s, ...$o);
+    public function __destruct()
+    {
+        $this->close();
     }
- 
-    public function info($s, ...$o){
-        $this->log("INFO", $s, ...$o);
+
+    public function close(): void
+    {
+        if (is_resource($this->output)) {
+            fclose($this->output);
+            $this->output = null;
+        }
     }
- 
-    public function warn($s, ...$o){
-        $this->log("WARN", $s, ...$o);
+
+    public function setLevel(string $level): void
+    {
+        $normalized = strtoupper($level);
+        if (!in_array($normalized, self::LOG_LEVELS, true)) {
+            throw new InvalidArgumentException("Invalid log level: {$level}");
+        }
+        $this->level = $normalized;
     }
- 
-    public function error($s, ...$o){
-        $this->log("ERROR", $s, ...$o);
+
+    public function getLevel(): string
+    {
+        return $this->level;
     }
+
+    public function log(string $messageLevel, string $format, mixed ...$args): void
+    {
+        $normalized = strtoupper($messageLevel);
+        $msgRank = array_search($normalized, self::LOG_LEVELS, true);
+        if ($msgRank === false) {
+            $format = "INVALID LEVEL ({$messageLevel}): {$format}";
+            $normalized = 'ERROR';
+            $msgRank = 2;
+        }
+
+        $thresholdRank = array_search($this->level, self::LOG_LEVELS, true);
+        if ($msgRank > $thresholdRank) {
+            return;
+        }
+
+        $body = $args === [] ? $format : vsprintf($format, $args);
+        $body = str_replace('%n', PHP_EOL, $body);
+
+        $prefix = $this->includeDate
+            ? (new DateTimeImmutable())->format('Y-m-d H:i:s.u') . ' - '
+            : '';
+        $line = sprintf('%s%-5s: %s', $prefix, $normalized, $body);
+
+        if (is_resource($this->output)) {
+            fwrite($this->output, $line . PHP_EOL);
+            fflush($this->output);
+            return;
+        }
+
+        $errorRank = array_search('ERROR', self::LOG_LEVELS, true);
+        if ($msgRank <= $errorRank && defined('STDERR')) {
+            fwrite(STDERR, $line . PHP_EOL);
+        } else {
+            echo $line . PHP_EOL;
+        }
+    }
+
+    public function fatal(string $format, mixed ...$args): void { $this->log('FATAL', $format, ...$args); }
+    public function error(string $format, mixed ...$args): void { $this->log('ERROR', $format, ...$args); }
+    public function warn(string $format, mixed ...$args): void  { $this->log('WARN',  $format, ...$args); }
+    public function info(string $format, mixed ...$args): void  { $this->log('INFO',  $format, ...$args); }
+    public function debug(string $format, mixed ...$args): void { $this->log('DEBUG', $format, ...$args); }
+    public function trace(string $format, mixed ...$args): void { $this->log('TRACE', $format, ...$args); }
 }

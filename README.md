@@ -1,42 +1,50 @@
 # QuickLogger PHP Class
-QuickLogger is a simple logger class with text formatting for PHP.
+
+Lightweight, zero-dependency formatted logger class for PHP 8+ with `sprintf`-style formatting.
 
 ## Usage
-### Syntax
-    class QuickLogger {
-        /* Methods */
-        public log(string $loggingLevel = <"OFF" | "FATAL" | "ERROR" | "WARN" | "INFO" | "DEBUG" | "TRACE" | "ALL">, 
-            string $format [, ... $parameters]): void
-        public error(string $format [, ... $parameters]): void
-        public  warn(string $format [, ... $parameters]): void
-        public  info(string $format [, ... $parameters]): void
-        public debug(string $format [, ... $parameters]): void
-        public __constructor(string $logFilename [, string $loggingLevel, boolean $hasDateTime]): void
-    }
 
-### Paramenters
-**format**
-- standard text formatting - example: https://www.php.net/manual/en/function.sprintf.php
+### Interface
 
-**logFilename**
-- Specifies the path and filename for where the logging will be done. If blank (''), it will log to standard & error output.
+```php
+class QuickLogger
+{
+    public function __construct(
+        string $logFilename = '',
+        string $loggingLevel = 'WARN',
+        bool $hasDateTime = true
+    );
 
-**hasDateTime**
-- If the output should show timestamp or not. Default: true
+    public function log(string $loggingLevel, string $format, mixed ...$parameters): void;
+    public function fatal(string $format, mixed ...$parameters): void;
+    public function error(string $format, mixed ...$parameters): void;
+    public function warn(string $format, mixed ...$parameters): void;
+    public function info(string $format, mixed ...$parameters): void;
+    public function debug(string $format, mixed ...$parameters): void;
+    public function trace(string $format, mixed ...$parameters): void;
+    public function setLevel(string $level): void;
+    public function getLevel(): string;
+    public function close(): void;
+}
+```
 
+Supported log levels (ascending verbosity):
+`'OFF'`, `'FATAL'`, `'ERROR'`, `'WARN'`, `'INFO'`, `'DEBUG'`, `'TRACE'`, `'ALL'`
 
-## Examples
-  - Declaration: 
-    - This will write to a file
-  
-      `$log = new QuickLogger('/opt/log/application.log', 'INFO');`
+### Parameters
 
-    - This will write to the standard output
+- **`logFilename`**: Path to the output log file (parent directories are created automatically). When `''`, `FATAL`/`ERROR` write to `STDERR` and other levels write to standard output.
+- **`loggingLevel`**: Minimum severity threshold (default: `'WARN'`).
+- **`hasDateTime`**: Prepends a 24-hour microsecond timestamp (`Y-m-d H:i:s.u`) when `true` (default: `true`).
+- **`format`**: Standard PHP `sprintf` format string.
 
-       `$log = new QuickLogger('', 'INFO');`
+### Examples
 
-  - Usage:
- 
-        $log->info('Connection details: Host: %s, User: %s. Port: %d', $host, $user, $port);
+```php
+<?php
+require_once __DIR__ . '/QuickLogger.class.php';
 
-        $log->error('Fatal error! Exiting...');
+$fileLog = new QuickLogger('/opt/log/application.log', 'INFO');
+$fileLog->info('Connection details: Host: %s, User: %s, Port: %d', $host, $user, $port);
+$fileLog->error('Fatal error! Exiting...');
+```
